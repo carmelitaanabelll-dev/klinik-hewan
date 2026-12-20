@@ -1,0 +1,79 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Antrean klinik hewan</title>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#EDF2F1;--ink:#17302E;--line:#C9D6D3;--teal:#0F6B63;--card:#fff;--red:#C62828;--amb:#9A6200;--grn:#3C7A4B}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:16px}h1{font-size:1.4rem;margin:.2em 0}h2{font-size:1.1rem;margin:0 0 8px}
+header{display:flex;justify-content:space-between;align-items:center}
+input,select,textarea,button{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:inherit}
+button{cursor:pointer;background:var(--teal);color:#fff;border-color:var(--teal)}button.alt{background:#fff;color:var(--ink);border-color:var(--line)}
+:focus-visible{outline:3px solid #F2B705;outline-offset:2px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px;margin-bottom:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.row>*{flex:1;min-width:140px}
+.q{display:grid;grid-template-columns:6px 1fr auto;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.q:first-of-type{border-top:0}.bar{border-radius:3px}.darurat .bar{background:var(--red)}.sedang .bar{background:var(--amb)}.rendah .bar{background:var(--grn)}
+.tag{font-weight:700}.darurat .tag{color:var(--red)}.sedang .tag{color:var(--amb)}.rendah .tag{color:var(--grn)}
+.muted{color:#4d6663;font-size:.9rem}.err{color:var(--red)}.note{color:var(--amb)}.hide{display:none}
+.acts{display:flex;gap:6px;align-items:start;flex-wrap:wrap}.acts button{padding:5px 9px;font-size:.9rem}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;border-top:1px solid var(--line)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><main>
+<section id="login" class="panel hide" style="max-width:360px;margin:60px auto"><h1>Masuk petugas</h1>
+<div class="row"><input id="lu" placeholder="Nama pengguna" autocomplete="username"></div>
+<div class="row"><input id="lp" type="password" placeholder="Kata sandi" autocomplete="current-password"></div>
+<button id="lb">Masuk</button> <span id="le" class="err"></span></section>
+
+<section id="app" class="hide">
+<header><h1>Antrean klinik</h1><button class="alt" id="out">Keluar</button></header>
+<div class="panel"><h2>Daftarkan kunjungan</h2>
+ <div class="row"><input id="s" placeholder="Cari nama hewan, pemilik, atau nomor HP"><button id="sb" class="alt" style="flex:0">Cari</button></div>
+ <div id="res" class="muted"></div>
+ <div id="np" class="hide"><div class="row"><input id="pn" placeholder="Nama hewan"><input id="ps" placeholder="Jenis (kucing, anjing, ...)"><input id="pa" type="number" step="0.5" min="0" placeholder="Umur (tahun)"></div>
+ <div class="row"><input id="po" placeholder="Nama pemilik"><input id="pp" placeholder="Nomor HP pemilik"></div></div>
+ <button class="alt" id="newp">Hewan baru</button>
+ <p><b id="chosen" class="muted">Belum ada hewan dipilih</b></p>
+ <textarea id="c" rows="3" style="width:100%" placeholder="Keluhan dari pemilik"></textarea>
+ <div class="row" style="margin-top:8px"><button class="alt" id="ai">Ringkas dan usulkan urgensi (AI)</button>
+ <select id="u"><option value="sedang">Urgensi: sedang</option><option value="rendah">Urgensi: rendah</option><option value="darurat">Urgensi: darurat</option></select></div>
+ <input id="sum" style="width:100%" placeholder="Ringkasan (bisa diisi atau diubah manual)" maxlength="300">
+ <p id="msg" class="note" role="status"></p><button id="save">Simpan kunjungan</button></div>
+<div class="panel"><h2>Antrean</h2><div id="queue"></div></div>
+<div class="panel hide" id="hist"><h2 id="ht"></h2><table id="hb"></table></div>
+</section>
+<script>
+const $=i=>document.getElementById(i);let pet=null,src='manual';
+async function api(path,method='GET',body){const r=await fetch('api.php/'+path,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+ const j=await r.json().catch(()=>({error:'Respons tidak valid'}));if(r.status===401&&path!=='login'){show(false)}if(!r.ok)throw Object.assign(new Error(j.error||'Gagal'),{data:j});return j}
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function show(on){$('login').classList.toggle('hide',on);$('app').classList.toggle('hide',!on);if(on)loadQ()}
+$('lb').onclick=async()=>{try{await api('login','POST',{username:$('lu').value,password:$('lp').value});show(true)}catch(e){$('le').textContent=e.message}};
+$('out').onclick=async()=>{await api('logout','POST');show(false)};
+$('sb').onclick=async()=>{const q=$('s').value.trim();if(!q)return;
+ const l=await api('pets?q='+encodeURIComponent(q));$('res').innerHTML=l.length?l.map(p=>`<div class="row" style="margin:4px 0"><span>${esc(p.name)} (${esc(p.species)}) · ${esc(p.owner_name)} · ${esc(p.owner_phone)}</span>
+ <span class="acts" style="flex:0"><button class="alt" data-pick="${p.id}">Pilih</button><button class="alt" data-hist="${p.id}">Riwayat</button></span></div>`).join(''):'Tidak ada yang cocok. Klik "Hewan baru".'};
+$('res').onclick=async e=>{const b=e.target;if(b.dataset.pick){const d=await api('pets/'+b.dataset.pick);pet=d.pet;$('np').classList.add('hide');$('chosen').textContent='Dipilih: '+pet.name+' ('+pet.owner_name+')'}
+ if(b.dataset.hist)hist(b.dataset.hist)};
+async function hist(id){const d=await api('pets/'+id);$('hist').classList.remove('hide');$('ht').textContent='Riwayat '+d.pet.name;
+ $('hb').innerHTML='<tr><th>Tanggal</th><th>Keluhan</th><th>Status</th></tr>'+(d.visits.map(v=>`<tr><td>${esc(v.arrived_at.slice(0,10))}</td><td>${esc(v.summary||v.complaint)}</td><td>${esc(v.status)}</td></tr>`).join('')||'<tr><td colspan=3>Belum ada kunjungan.</td></tr>')}
+$('newp').onclick=()=>{pet=null;$('np').classList.remove('hide');$('chosen').textContent='Mendaftarkan hewan baru'};
+$('ai').onclick=async()=>{$('msg').textContent='Meminta ringkasan dari AI...';$('ai').disabled=true;
+ try{const r=await api('ai/triage','POST',{complaint:$('c').value});$('sum').value=r.summary;$('u').value=r.urgency;src='ai';$('msg').textContent='Usulan AI terisi. Periksa dan ubah bila perlu.'}
+ catch(e){src='manual';$('msg').textContent=e.message}finally{$('ai').disabled=false}};
+$('u').onchange=()=>src='manual';
+$('save').onclick=async()=>{try{let id=pet?.id;
+  if(!id&&!$('np').classList.contains('hide')){id=(await api('pets','POST',{name:$('pn').value,species:$('ps').value,age_years:$('pa').value,owner_name:$('po').value,owner_phone:$('pp').value})).id}
+  if(!id)throw new Error('Pilih atau daftarkan hewan dulu.');
+  await api('visits','POST',{pet_id:id,complaint:$('c').value,summary:$('sum').value,urgency:$('u').value,urgency_source:src});
+  ['c','sum','pn','ps','pa','po','pp'].forEach(i=>$(i).value='');pet=null;src='manual';$('chosen').textContent='Belum ada hewan dipilih';$('np').classList.add('hide');$('msg').textContent='Kunjungan tersimpan.';loadQ()}
+ catch(e){$('msg').textContent=e.message}};
+async function loadQ(){const q=await api('queue');$('queue').innerHTML=q.map(v=>`<div class="q ${v.urgency}"><div class="bar"></div><div>
+ <span class="tag">${v.urgency}</span> <b>${esc(v.name)}</b> (${esc(v.species)}) · ${esc(v.owner_name)} · ${esc(v.owner_phone)}<br>${esc(v.summary||v.complaint)}
+ <div class="muted">${v.status}${v.urgency_source==='ai'?' · usulan AI':''}</div></div>
+ <div class="acts"><select data-u="${v.id}"><option>rendah</option><option>sedang</option><option>darurat</option></select>
+ ${v.status==='menunggu'?`<button data-s="diperiksa" data-id="${v.id}">Periksa</button>`:''}<button data-s="selesai" data-id="${v.id}">Selesai</button><button class="alt" data-s="batal" data-id="${v.id}">Batal</button></div></div>`).join('')||'<p class="muted">Tidak ada antrean.</p>';
+ q.forEach(v=>{const s=document.querySelector(`[data-u="${v.id}"]`);if(s)s.value=v.urgency})}
+$('queue').onclick=async e=>{const b=e.target;if(b.dataset.s&&(b.dataset.s!=='batal'||confirm('Tandai kunjungan ini batal? Data tetap tersimpan di riwayat.'))){await api('visits/'+b.dataset.id,'PATCH',{status:b.dataset.s});loadQ()}};
+$('queue').onchange=async e=>{if(e.target.dataset.u){await api('visits/'+e.target.dataset.u,'PATCH',{urgency:e.target.value});loadQ()}};
+api('queue').then(()=>show(true)).catch(()=>show(false));setInterval(()=>{if(!$('app').classList.contains('hide'))loadQ().catch(()=>{})},15000);
+</script></main></body></html>
